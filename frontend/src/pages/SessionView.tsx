@@ -2533,6 +2533,7 @@ import EngagementTeacherView from '../components/EngagementTeacherView';
 import Leaderboard from '../components/Leaderboard';
 import PrivateChat from '../components/PrivateChat';
 import Confetti from '../components/Confetti';
+import { webRTCService } from '../services/webrtcService';
 
 const SessionView: React.FC = () => {
     const { code } = useParams<{ code: string }>();
@@ -2554,6 +2555,7 @@ const SessionView: React.FC = () => {
     const [pulseCheckClicked, setPulseCheckClicked] = useState(false);
     const [pulseCheckTimer, setPulseCheckTimer] = useState(10);
     const [showConfetti, setShowConfetti] = useState(false);
+    const [voiceActive, setVoiceActive] = useState(false);
 
     // New State for 3-Column Layout
     const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
@@ -2574,6 +2576,7 @@ const SessionView: React.FC = () => {
                 const sessionRes = await sessionService.getSessionDetails(code);
                 if (sessionRes.success) {
                     setSession(sessionRes.data);
+                    console.log(session?.students);
                     if (sessionRes.data.status === 'ended') {
                         navigate('/dashboard');
                         return;
@@ -2695,6 +2698,42 @@ const SessionView: React.FC = () => {
                     socketService.onWhiteboardClose(() => {
                         setShowWhiteboard(false);
                     });
+
+                    // Voice Started Listener
+                    socketService.onVoiceStarted(() => {
+                        setToast({
+                            message: '🎤 Teacher started voice session',
+                            type: 'info'
+                        });
+                        
+                    });
+
+                    // Voice Stopped Listener
+                    socketService.onVoiceStopped(() => {
+                        setToast({
+                            message: '🔇 Teacher stopped voice session',
+                            type: 'warning'
+                        });
+                    });
+                    // REMOVE OLD LISTENERS
+                    socketService.offVoiceOffer();
+                    socketService.offVoiceAnswer();
+                                            
+                    socketService.onVoiceOffer(async ({ offer, fromSocketId }) => {
+
+                    const answer = await webRTCService.handleOffer(
+                        fromSocketId,
+                        offer
+                    );
+
+                    if (!answer) return;
+
+                    socketService.emitVoiceAnswer({
+                        answer,
+                        targetSocketId: fromSocketId
+                    });
+                });
+
 
                     // Poll Listeners
                     socketService.offPollEvents();
@@ -2832,8 +2871,70 @@ const SessionView: React.FC = () => {
         }
     };
 
+    const handleVoiceStart = async () => {
+        try {
+            await webRTCService.startTeacherAudio();
+            socketService.emitVoiceStarted(code || '');
+            setVoiceActive(true);
+            
+           
+            const students = session?.students || [];
 
+            console.log("🎯 ALL STUDENTS:", students);
 
+            for (const student of students) {
+
+                console.log("👤 STUDENT:", student);
+
+                const socketId = student.socketId;
+
+                console.log("🧩 SOCKET ID:", socketId);
+
+                if (!socketId) {
+                    console.log("❌ NO SOCKET ID FOUND");
+                    continue;
+                }
+
+                console.log("📡 Creating offer for:", socketId);
+
+                const offer = await webRTCService.createOffer(socketId);
+
+                console.log("✅ OFFER CREATED");
+
+                socketService.emitVoiceOffer({
+                    offer,
+                    targetSocketId: socketId
+                });
+
+                console.log("🚀 OFFER SENT");
+            }
+
+            setToast({
+                message: '🎤 Voice session started',
+                type: 'success'
+            });
+
+        } catch (err) {
+            console.error(err);
+
+            setToast({
+                message: 'Microphone permission denied',
+                type: 'error'
+            });
+        }
+    };
+    const handleVoiceStop = () => {
+        webRTCService.stopAudio();
+
+        socketService.emitVoiceStopped(code || '');
+
+        setVoiceActive(false);
+
+        setToast({
+            message: '🎤 Voice session stopped',
+            type: 'info'
+        });
+    };
     const handleExportPDF = () => {
         if (!questions.length) return;
 
@@ -3154,6 +3255,25 @@ const SessionView: React.FC = () => {
                             >
                                 🔥 Pulse Check
                             </button>
+
+                            <button
+                                onClick={voiceActive ? handleVoiceStop : handleVoiceStart}
+                                className="btn btn-secondary"
+                                style={{
+                                    background: voiceActive
+                                        ? 'rgba(239, 68, 68, 0.1)'
+                                        : 'rgba(99, 102, 241, 0.1)',
+                                    color: voiceActive
+                                        ? '#ef4444'
+                                        : 'var(--color-primary-light)',
+                                    borderColor: voiceActive
+                                        ? 'rgba(239, 68, 68, 0.2)'
+                                        : 'rgba(99, 102, 241, 0.2)'
+                                }}
+                            >
+                                🎤 {voiceActive ? 'Stop Voice' : 'Start Voice'}
+                            </button>
+
                             <button
                                 onClick={() => {
                                     setShowWhiteboard(true);
@@ -3169,10 +3289,30 @@ const SessionView: React.FC = () => {
                             </button>
                         </div>
                     ) : (
-                        <button onClick={handleLeaveSession} className="btn btn-secondary">
-                            Leave
-                        </button>
+                        <div style={{ display: 'flex', gap: '0.75rem' }}>
+
+                            <button
+                                onClick={() => setShowWhiteboard(true)}
+                                className="btn btn-secondary"
+                                style={{
+                                    background: 'rgba(99, 102, 241, 0.1)',
+                                    color: 'var(--color-primary-light)',
+                                    borderColor: 'rgba(99, 102, 241, 0.2)'
+                                }}
+                            >
+                                🖊 Whiteboard
+                            </button>
+
+                            <button
+                                onClick={handleLeaveSession}
+                                className="btn btn-secondary"
+                            >
+                                Leave
+                            </button>
+
+                        </div>
                     )}
+
                 </div>
             </nav >
             {error && <div className="container" style={{ marginTop: '1rem' }}><div className="alert alert-error">{error}</div></div>}
@@ -3323,6 +3463,7 @@ const SessionView: React.FC = () => {
                             <div style={{ marginBottom: '1rem' }}>
                                 <EngagementControls sessionCode={code || ''} user={user} />
                                 <QuestionInput sessionId={session?._id || ''} sessionStatus={session?.status || 'active'} />
+                                
                             </div>
                         )}
                     </div>

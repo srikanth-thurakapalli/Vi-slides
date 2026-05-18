@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "mongodb": "^7.2.0"
+  },
+  "devDependencies": {
+    "@types/simple-peer": "^9.11.9",
+    "install": "^0.13.0",
+    "npm": "^11.14.1",
+    "simple-peer": "^9.11.1"
+  }
+}

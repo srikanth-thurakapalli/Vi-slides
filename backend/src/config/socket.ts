@@ -20,6 +20,30 @@ export const initSocket = (server: HttpServer) => {
     io.on('connection', (socket: Socket) => {
         console.log(`🔌 New client connected: ${socket.id}`);
 
+    socket.on('voice-started', ({ sessionCode }) => {
+        socket.to(sessionCode).emit('voice-started');
+    });
+
+    socket.on('voice-stopped', ({ sessionCode }) => {
+        socket.to(sessionCode).emit('voice-stopped');
+    });
+
+    socket.on('voice-offer', ({ offer, targetSocketId }) => {
+        io.to(targetSocketId).emit('voice-offer', {
+            offer,
+            fromSocketId: socket.id
+        });
+    });
+
+    socket.on('voice-answer', ({ answer, targetSocketId }) => {
+        io.to(targetSocketId).emit('voice-answer', {
+            answer,
+            fromSocketId: socket.id
+        });
+    });
+
+    
+
         // Join a session room
         // Payload can be just a code (legacy/string) or object { sessionCode, user }
         socket.on('join_session', async (payload: any) => {
@@ -36,6 +60,19 @@ export const initSocket = (server: HttpServer) => {
             if (!sessionCode) return;
 
             socket.join(sessionCode);
+            const clients = await io.in(sessionCode).fetchSockets();
+
+            const usersInRoom = clients.map(client => {
+                const data = socketMap.get(client.id);
+
+                return {
+                    socketId: client.id,
+                    userId: data?.userId,
+                    name: data?.name
+                };
+            });
+
+            socket.emit('room_users', usersInRoom);
             console.log(`📁 User ${socket.id} joined session: ${sessionCode}`);
 
             // If we have user details, record attendance
@@ -64,11 +101,14 @@ export const initSocket = (server: HttpServer) => {
                         }
                     );
 
-                    // Fetch fresh user data (specifically points)
-                    const freshUser = await User.findById(user._id).select('name email points avatar');
+                const freshUser = await User.findById(user._id)
+                    .select('name email points avatar');
 
-                    // Broadcast that user joined to update leaderboards
-                    io.to(sessionCode).emit('user_joined', freshUser);
+                io.to(sessionCode).emit('user_joined', {
+                    ...freshUser?.toObject(),
+                    socketId: socket.id
+                });
+
 
                     // console.log(`Attendance recorded for ${user.name}`);
                 } catch (error) {

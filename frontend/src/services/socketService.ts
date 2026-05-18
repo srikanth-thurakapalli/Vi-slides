@@ -258,6 +258,18 @@ const SOCKET_URL = (import.meta.env.VITE_API_URL || `http://${hostname}:5001`).r
 class SocketService {
     private socket: Socket | null = null;
 
+    getSocketId() {
+    return this.socket?.id;
+    }
+
+    offVoiceOffer() {
+    this.socket?.off('voice-offer');
+    }
+
+    offVoiceAnswer() {
+        this.socket?.off('voice-answer');
+    }
+
     connect() {
         if (!this.socket) {
             this.socket = io(SOCKET_URL);
@@ -438,6 +450,44 @@ class SocketService {
             this.socket.off('teacher_hand_raise');
         }
     }
+
+    emitVoiceStarted(sessionCode: string) {
+        this.socket?.emit('voice-started', {
+            sessionCode
+        });
+    }
+
+    onVoiceStarted(callback: () => void) {
+        this.socket?.on('voice-started', callback);
+    }
+
+
+    emitVoiceOffer(data: any) {
+        this.socket?.emit('voice-offer', data);
+    }
+
+    onVoiceOffer(callback: (data: any) => void) {
+        this.socket?.on('voice-offer', callback);
+    }
+
+    emitVoiceAnswer(data: any) {
+        this.socket?.emit('voice-answer', data);
+    }
+
+    onVoiceAnswer(callback: (data: any) => void) {
+        this.socket?.on('voice-answer', callback);
+    }
+
+    emitVoiceStopped(sessionCode: string) {
+        this.socket?.emit('voice-stopped', {
+            sessionCode
+        });
+    }
+
+    onVoiceStopped(callback: () => void) {
+        this.socket?.on('voice-stopped', callback);
+    }
+
 
     // Private Messaging
     emitPrivateMsg(payload: { recipientId: string, message: string, sender: any }) {
